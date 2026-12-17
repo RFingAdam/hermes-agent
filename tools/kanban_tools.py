@@ -774,6 +774,10 @@ def _handle_complete(args: dict, **kw) -> str:
         # actually reachable — see _goal_judge_available for why an unavailable judge fails open.
         task = kb.get_task(conn, tid)
         _goal_gate("kanban_complete", task, tid, (summary or result or "").strip())
+        from hermes_cli.kanban_db_respawn_guard import project_pr_evidence_rejection
+        pr_rejection = project_pr_evidence_rejection(conn, task)
+        if pr_rejection is not None:
+            return tool_error(f"Completion rejected: {pr_rejection}")
         try:
             ok = kb.complete_task(
                 conn, tid, result=result, summary=summary, metadata=metadata,

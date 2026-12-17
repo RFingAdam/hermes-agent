@@ -917,6 +917,11 @@ def _cmd_complete(args: argparse.Namespace) -> int:
             if gate_err:
                 fail_msg[tid] = gate_err
                 return False
+            from hermes_cli.kanban_db_respawn_guard import project_pr_evidence_rejection
+            pr_rejection = project_pr_evidence_rejection(conn, kb.get_task(conn, tid))
+            if pr_rejection is not None:
+                fail_msg[tid] = f"completion of {tid} rejected: {pr_rejection}"
+                return False
             fail_msg[tid] = f"cannot complete {tid} (unknown id or terminal state)"
             try:
                 done = kb.complete_task(conn, tid, result=args.result, summary=summary, metadata=metadata,

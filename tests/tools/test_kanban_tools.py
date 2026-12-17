@@ -1571,3 +1571,50 @@ class TestDefaultTaskId:
         assert kt._default_task_id("") == worker_env
         assert kt._default_task_id("   ") == worker_env
         assert kt._default_task_id(None) == worker_env
+
+
+# ---------------------------------------------------------------------------
+# Fork guard: project-linked tasks need a PR URL before completing
+# ---------------------------------------------------------------------------
+
+def _set_project(tid, project_id):
+    from hermes_cli import kanban_db_connect as kbc
+    conn = kbc.connect()
+    try:
+        with conn:
+            conn.execute("UPDATE tasks SET project_id = ? WHERE id = ?", (project_id, tid))
+    finally:
+        conn.close()
+
+
+def test_complete_rejected_without_pr_url_when_project_linked(worker_env):
+    from tools import kanban_tools as kt
+    _set_project(worker_env, "proj-ironhaven")
+    out = json.loads(kt._handle_complete({"summary": "implemented the thing"}))
+    assert "error" in out and "no GitHub PR URL" in out["error"]
+    from hermes_cli import kanban_db as kb, kanban_db_connect as kbc
+    conn = kbc.connect()
+    try:
+        assert kb.get_task(conn, worker_env).status == "running"
+    finally:
+        conn.close()
+
+
+def test_complete_allowed_with_pr_url_when_project_linked(worker_env):
+    from tools import kanban_tools as kt
+    from hermes_cli import kanban_db as kb, kanban_db_connect as kbc
+    _set_project(worker_env, "proj-ironhaven")
+    conn = kbc.connect()
+    try:
+        kb.add_comment(conn, worker_env, "test-worker",
+                       "PR: https://github.com/RFingAdam/ironhaven-rust-server/pull/334")
+    finally:
+        conn.close()
+    out = json.loads(kt._handle_complete({"summary": "shipped, see PR"}))
+    assert "error" not in out, out
+
+
+def test_complete_unaffected_without_project_id(worker_env):
+    from tools import kanban_tools as kt
+    out = json.loads(kt._handle_complete({"summary": "review done, no code"}))
+    assert "error" not in out, out

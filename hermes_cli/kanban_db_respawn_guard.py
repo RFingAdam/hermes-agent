@@ -45,6 +45,29 @@ _RESPAWN_GUARD_PR_URL_RE = re.compile(
 )
 
 
+def project_pr_evidence_rejection(conn: sqlite3.Connection, task) -> Optional[str]:
+    """Require a GitHub PR URL in comments before a project-linked task completes.
+
+    Fork addition (RFingAdam/hermes-agent). Guards the fabricated/undelivered
+    "done" pattern: a card with project_id set (tied to a real repo) may not be
+    marked done without a PR link in its comments. Cards with no project_id
+    (reviews, specs, ops triage) are unaffected.
+    """
+    if task is None or not getattr(task, "project_id", None):
+        return None
+    for row in conn.execute(
+        "SELECT body FROM task_comments WHERE task_id = ?", (task.id,)
+    ).fetchall():
+        body = row["body"] if hasattr(row, "keys") else row[0]
+        if body and _RESPAWN_GUARD_PR_URL_RE.search(body):
+            return None
+    return (
+        "task has project_id set (linked to a repo) but no GitHub PR URL "
+        "was found in any comment. Post the PR link before completing, or "
+        "if this task genuinely shipped no code, clear its project_id first."
+    )
+
+
 def check_respawn_guard(
     conn: sqlite3.Connection, task_id: str, *, lane: str = "ready",
 ) -> Optional[str]:
